@@ -212,24 +212,19 @@ fn encode_jwt(user_id: &str, secret: &str) -> Result<String, KestrelError> {
         iss: "kestrel".to_string(),
         aud: "kestrel".to_string(),
     };
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .map_err(|e| KestrelError::Internal(Box::new(e)))
+    let key = EncodingKey::from_secret(secret.as_bytes())
+        .map_err(|e| KestrelError::Internal(Box::new(e)))?;
+    encode(&Header::default(), &claims, &key).map_err(|e| KestrelError::Internal(Box::new(e)))
 }
 
 fn decode_jwt(token: &str, secret: &str) -> Result<Claims, KestrelError> {
     let mut validation = Validation::default();
     validation.set_audience(&["kestrel"]);
     validation.set_issuer(&["kestrel"]);
-    let data = decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|_| KestrelError::Unauthorized)?;
+    let key =
+        DecodingKey::from_secret(secret.as_bytes()).map_err(|_| KestrelError::Unauthorized)?;
+    let data =
+        decode::<Claims>(token, &key, &validation).map_err(|_| KestrelError::Unauthorized)?;
     Ok(data.claims)
 }
 
@@ -755,7 +750,7 @@ mod tests {
         let token = encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
+            &EncodingKey::from_secret(secret.as_bytes()).unwrap(),
         )
         .unwrap();
 
