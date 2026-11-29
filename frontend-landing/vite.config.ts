@@ -78,7 +78,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     cssMinify: true,
-    minify: 'esbuild',
+    minify: true,
     assetsInlineLimit: 8192,
   },
 });

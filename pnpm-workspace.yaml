@@ -15,5 +15,5 @@ overrides:
   postcss: 8.5.28
   tinypool: 2.1.2
   dompurify: 3.4.17
-  vite: 6.4.4
+  vite: 8.4.0
   undici: 8.12.2
