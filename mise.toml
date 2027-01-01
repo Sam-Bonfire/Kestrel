@@ -122,6 +122,10 @@ run = "node scripts/run-hurl.mjs"
 description = "Run node:test suites for repo scripts (release tooling)"
 run = "node --test \"scripts/**/*.test.mjs\""
 
+[tasks."check:tauri-versions"]
+description = "Verify Rust Cargo.lock and JS pnpm-lock.yaml Tauri major/minor versions match"
+run = "node scripts/check-tauri-versions.mjs"
+
 [tasks.test]
 description = "Run fast automated tests (backend + frontend + scripts)"
 depends = ["test:backend", "test:frontend", "test:scripts"]
@@ -238,7 +242,7 @@ run = [
 
 [tasks.check]
 description = "Run all linters, tests, and build checks"
-  depends = ["check:backend", "check:frontend-shared", "check:frontend-mail", "check:frontend-calendar", "check:landing"]
+  depends = ["check:tauri-versions", "check:backend", "check:frontend-shared", "check:frontend-mail", "check:frontend-calendar", "check:landing"]
 run = "echo \"==> All checks passed!\""
 
 [tasks.clean]

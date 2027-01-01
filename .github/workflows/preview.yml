@@ -192,6 +192,7 @@ jobs:
         id: mail_checks
         run: |
           mise run setup
+          mise run check:tauri-versions
           mise run check:frontend-mail
 
       - name: Generate Mail Summary
@@ -251,6 +252,7 @@ jobs:
         id: calendar_checks
         run: |
           mise run setup
+          mise run check:tauri-versions
           mise run check:frontend-calendar
 
       - name: Generate Calendar Summary
