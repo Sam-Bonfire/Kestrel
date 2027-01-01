@@ -767,67 +767,79 @@ pub async fn list_user_accounts(
     }
 }
 
+fn decrypt_token_field(
+    account_id: Uuid,
+    field: &str,
+    ciphertext: &str,
+    vault_secret: &str,
+    vault_old_secret: Option<&str>,
+) -> Option<String> {
+    match crate::core::crypto::decrypt_with_fallback(ciphertext, vault_secret, vault_old_secret) {
+        Ok(plaintext) => Some(plaintext),
+        Err(err) => {
+            tracing::warn!(
+                account_id = %account_id,
+                field,
+                error = %err,
+                "Failed to decrypt account token"
+            );
+            None
+        }
+    }
+}
+
+fn decrypt_account_tokens(
+    accounts: &mut [crate::core::models::Account],
+    vault_secret: &str,
+    vault_old_secret: Option<&str>,
+) {
+    for acc in accounts.iter_mut() {
+        let account_id = acc.id.0;
+        if let Some(ref at) = acc.access_token {
+            acc.access_token = decrypt_token_field(
+                account_id,
+                "access_token",
+                at,
+                vault_secret,
+                vault_old_secret,
+            );
+        }
+        if let Some(ref rt) = acc.refresh_token {
+            acc.refresh_token = decrypt_token_field(
+                account_id,
+                "refresh_token",
+                rt,
+                vault_secret,
+                vault_old_secret,
+            );
+        }
+    }
+}
+
 async fn get_all_accounts_with_tokens(
     state: &AppState,
 ) -> Result<Vec<crate::core::models::Account>, KestrelError> {
-    match &state.db {
-        DbPool::Sqlite(pool) => {
-            let mut accounts = sqlx::query_as::<_, crate::core::models::Account>(
-                "SELECT id, user_id, provider, provider_account_id, display_name, \
+    let query = "SELECT id, user_id, provider, provider_account_id, display_name, \
                  access_token, refresh_token, token_expires_at, sync_error, created_at, updated_at \
-                 FROM accounts WHERE access_token IS NOT NULL",
-            )
-            .fetch_all(pool)
-            .await?;
-            for acc in accounts.iter_mut() {
-                if let Some(ref at) = acc.access_token {
-                    acc.access_token = crate::core::crypto::decrypt_with_fallback(
-                        at,
-                        &state.vault_secret,
-                        state.vault_old_secret.as_deref(),
-                    )
-                    .ok();
-                }
-                if let Some(ref rt) = acc.refresh_token {
-                    acc.refresh_token = crate::core::crypto::decrypt_with_fallback(
-                        rt,
-                        &state.vault_secret,
-                        state.vault_old_secret.as_deref(),
-                    )
-                    .ok();
-                }
-            }
-            Ok(accounts)
+                 FROM accounts WHERE access_token IS NOT NULL";
+    let mut accounts = match &state.db {
+        DbPool::Sqlite(pool) => {
+            sqlx::query_as::<_, crate::core::models::Account>(query)
+                .fetch_all(pool)
+                .await?
         }
         DbPool::Postgres(pool) => {
-            let mut accounts = sqlx::query_as::<_, crate::core::models::Account>(
-                "SELECT id, user_id, provider, provider_account_id, display_name, \
-                 access_token, refresh_token, token_expires_at, sync_error, created_at, updated_at \
-                 FROM accounts WHERE access_token IS NOT NULL",
-            )
-            .fetch_all(pool)
-            .await?;
-            for acc in accounts.iter_mut() {
-                if let Some(ref at) = acc.access_token {
-                    acc.access_token = crate::core::crypto::decrypt_with_fallback(
-                        at,
-                        &state.vault_secret,
-                        state.vault_old_secret.as_deref(),
-                    )
-                    .ok();
-                }
-                if let Some(ref rt) = acc.refresh_token {
-                    acc.refresh_token = crate::core::crypto::decrypt_with_fallback(
-                        rt,
-                        &state.vault_secret,
-                        state.vault_old_secret.as_deref(),
-                    )
-                    .ok();
-                }
-            }
-            Ok(accounts)
+            sqlx::query_as::<_, crate::core::models::Account>(query)
+                .fetch_all(pool)
+                .await?
         }
-    }
+    };
+    decrypt_account_tokens(
+        &mut accounts,
+        &state.vault_secret,
+        state.vault_old_secret.as_deref(),
+    );
+    Ok(accounts)
 }
 
 /// K-295: LWW rule extracted for unit testing (locks K-038 behavior).
@@ -1773,5 +1785,28 @@ mod tests {
     #[test]
     fn test_lww_applies_equal_timestamp_remote_message() {
         assert!(super::should_apply_remote_message(100, 100));
+    }
+
+    #[test]
+    fn test_decrypt_account_tokens_preserves_valid_and_clears_corrupt() {
+        let vault_key = "unit_test_vault_key_for_sync_decrypt";
+        let valid_access = crate::core::crypto::encrypt("tok-access", vault_key).unwrap();
+        let mut accounts = vec![crate::core::models::Account {
+            id: crate::core::types::DbUuid(Uuid::new_v4()),
+            user_id: crate::core::types::DbUuid(Uuid::new_v4()),
+            provider: "gmail".to_string(),
+            provider_account_id: "acct-1".to_string(),
+            display_name: "Test".to_string(),
+            access_token: Some(valid_access),
+            refresh_token: Some("not-valid-ciphertext".to_string()),
+            token_expires_at: None,
+            sync_error: None,
+            created_at: 0,
+            updated_at: 0,
+        }];
+
+        super::decrypt_account_tokens(&mut accounts, vault_key, None);
+        assert_eq!(accounts[0].access_token.as_deref(), Some("tok-access"));
+        assert_eq!(accounts[0].refresh_token, None);
     }
 }

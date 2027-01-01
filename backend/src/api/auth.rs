@@ -303,14 +303,23 @@ fn is_unique_violation(e: &dyn sqlx::error::DatabaseError) -> bool {
 
 // --- K-024: POST /api/v1/auth/token ---
 
+const MAX_TOKEN_BODY_BYTES: usize = 16 * 1024;
+
 pub async fn token(
     State(state): State<AppState>,
     req: Request<Body>,
 ) -> Result<Response, KestrelError> {
     let (parts, body) = req.into_parts();
-    let bytes = axum::body::to_bytes(body, usize::MAX)
+    let bytes = axum::body::to_bytes(body, MAX_TOKEN_BODY_BYTES)
         .await
-        .map_err(|e| KestrelError::BadRequest(e.to_string()))?;
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("length limit") {
+                KestrelError::PayloadTooLarge("Token request body exceeds 16 KiB limit".to_string())
+            } else {
+                KestrelError::BadRequest(msg)
+            }
+        })?;
     let req_body: TokenRequest =
         serde_json::from_slice(&bytes).map_err(|e| KestrelError::BadRequest(e.to_string()))?;
 
@@ -349,7 +358,7 @@ pub async fn token(
                 user_id: user.id.to_string(),
                 csrf_token,
             })
-            .unwrap(),
+            .map_err(|e| KestrelError::Internal(Box::new(e)))?,
         ))
         .map_err(|e| KestrelError::Internal(Box::new(e)))?;
 

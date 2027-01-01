@@ -102,3 +102,49 @@ async fn test_auth_registration_and_token_flow() {
 
     assert_eq!(protected_response.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_auth_token_rejects_oversized_body() {
+    let db = setup_test_db().await;
+    let plugin_manager = Arc::new(RwLock::new(PluginManager::new()));
+    let (sync_tx, _) = broadcast::channel(100);
+    let (sync_job_tx, _) = tokio::sync::mpsc::channel(100);
+
+    let state = AppState {
+        db,
+        jwt_secret: "super_secret_jwt_key_for_testing_12345".to_string(),
+        vault_secret: "super_secret_vault_key_for_testing_12345".to_string(),
+        vault_old_secret: None,
+        plugin_manager,
+        sync_tx,
+        sync_job_tx,
+        auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+        general_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+    };
+
+    let app = create_router(state);
+    let oversized = json!({
+        "username": "oversized@kestrel.dev",
+        "password": "x".repeat(32 * 1024),
+    });
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/token")
+                .header("content-type", "application/json")
+                .body(Body::from(oversized.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body_bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let body_json: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+    assert!(body_json["error"].as_str().unwrap_or("").contains("16 KiB"));
+    assert_eq!(body_json["message"], body_json["error"]);
+}
