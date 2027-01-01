@@ -1812,3 +1812,110 @@ async fn test_calendar_feeds() {
 
     assert_eq!(res5.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn test_event_detail_exposes_and_dismisses_conflict() {
+    use backend::core::models::{CalendarEvent, HistoricalRevision};
+    use backend::core::repository::{EventRepository, HistoricalRevisionRepository};
+    use backend::core::types::DbUuid;
+    use backend::db::pool::DbPool;
+    use backend::db::sqlite::event_repository::SqliteEventRepository;
+    use backend::db::sqlite::revision_repository::SqliteRevisionRepository;
+
+    let state = create_test_state().await;
+    let app = create_router(state.clone());
+    let (user_id, token) = register_and_get_token(&app, "cal_conflict@kestrel.dev").await;
+    let user_uuid = uuid::Uuid::parse_str(&user_id).unwrap();
+    let account = seed_account(&state.db, user_uuid, "google", "Work Calendar").await;
+    let cal = seed_calendar(&state.db, account.id.0, "Team", true).await;
+
+    let pool = match &state.db {
+        DbPool::Sqlite(p) => p.clone(),
+        _ => panic!("Expected SQLite pool in test suite"),
+    };
+
+    let now = chrono::Utc::now().timestamp();
+    let event_id = uuid::Uuid::new_v4();
+    let revision_id = uuid::Uuid::new_v4();
+    SqliteEventRepository::new(pool.clone())
+        .upsert(&CalendarEvent {
+            id: DbUuid::from(event_id),
+            account_id: account.id,
+            calendar_id: cal.id,
+            external_id: "ext-conflict-1".to_string(),
+            title: "Local Title".to_string(),
+            description: None,
+            location: None,
+            start_time: now,
+            end_time: now + 3600,
+            is_all_day: false,
+            recurrence_rules: None,
+            organizer_email: None,
+            organizer_name: None,
+            attendees: None,
+            status: Some("confirmed".to_string()),
+            has_conflict: true,
+            created_at: now - 100,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+
+    SqliteRevisionRepository::new(pool)
+        .create(&HistoricalRevision {
+            id: DbUuid::from(revision_id),
+            resource_type: "calendar_event".to_string(),
+            resource_id: DbUuid::from(event_id),
+            serialized_payload: serde_json::json!({
+                "title": "Server Title",
+            })
+            .to_string(),
+            revision_number: 1,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    // 1. GET /api/v1/events/:id exposes latest "calendar_event" revision conflict
+    let get_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/v1/events/{}", event_id))
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(get_res.into_body(), 65536)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["conflict"]["revision_id"], revision_id.to_string());
+
+    // 2. Dismiss clears conflict
+    let dismiss_res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/events/{}/conflict/dismiss", event_id))
+                .header("authorization", format!("Bearer {}", token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dismiss_res.status(), StatusCode::OK);
+    let dismissed: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(dismiss_res.into_body(), 65536)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(dismissed["conflict"].is_null());
+}
