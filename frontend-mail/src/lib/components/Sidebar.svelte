@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { profilesStore } from '$lib/stores/profilesStore.svelte.js';
+  import { formatProfileScope, profilesStore } from '$lib/stores/profilesStore.svelte.js';
   import {
     Inbox,
     CircleDot,
@@ -362,7 +362,7 @@
                   <div class="flex flex-col min-w-0">
                     <span class="truncate">{profile.name}</span>
                     <span class="text-[10px] text-[var(--color-text-secondary)] truncate">
-                      {profile.accountIds.includes('all') ? 'All accounts' : `${profile.accountIds.length} account${profile.accountIds.length === 1 ? '' : 's'}`}
+                      {formatProfileScope(profile.scope)}
                     </span>
                   </div>
                   {#if profile.id === profilesStore.activeProfileId}
@@ -401,7 +401,12 @@
                   onclick={() => {
                     const name = newProfileName.trim();
                     if (!name) return;
-                    profilesStore.addProfile(name, newProfileAccounts.length > 0 ? [...newProfileAccounts] : ['all']);
+                    profilesStore.addProfile(
+                      name,
+                      newProfileAccounts.length > 0
+                        ? { kind: 'selected', accountIds: [...newProfileAccounts] }
+                        : { kind: 'all' },
+                    );
                     newProfileName = '';
                     newProfileAccounts = [];
                     showAccountDropdown = false;
