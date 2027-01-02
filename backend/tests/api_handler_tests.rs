@@ -1919,3 +1919,40 @@ async fn test_event_detail_exposes_and_dismisses_conflict() {
     .unwrap();
     assert!(dismissed["conflict"].is_null());
 }
+
+#[tokio::test]
+async fn test_download_attachment_rejects_foreign_user() {
+    let state = create_test_state().await;
+    let app = create_router(state.clone());
+    let (owner_id, _owner_token) = register_and_get_token(&app, "att_owner@kestrel.dev").await;
+    let (_other_id, other_token) = register_and_get_token(&app, "att_other@kestrel.dev").await;
+    let owner_uuid = uuid::Uuid::parse_str(&owner_id).unwrap();
+    let account = seed_account(&state.db, owner_uuid, "gmail", "Owner Gmail").await;
+    let msg = seed_message(
+        &state.db,
+        account.id.0,
+        "Secret Attachment",
+        "boss@example.com",
+        "See attached",
+        Some("inbox"),
+        false,
+    )
+    .await;
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!(
+                    "/api/v1/messages/{}/attachments/secret.pdf",
+                    msg.id.0
+                ))
+                .header("authorization", format!("Bearer {}", other_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}

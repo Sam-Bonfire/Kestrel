@@ -545,6 +545,7 @@ async fn set_message_deleted(
 
 // --- Ownership verification helpers ---
 
+#[must_use = "the returned ownership boolean must be checked"]
 async fn verify_account_ownership(
     state: &AppState,
     user_id: Uuid,
@@ -767,6 +768,41 @@ pub async fn bulk_action(
 
 // --- Download Attachment (Task 3) ---
 
+async fn get_attachments_for_message(
+    state: &AppState,
+    message_id: Uuid,
+) -> Result<Vec<crate::core::models::Attachment>, KestrelError> {
+    match &state.db {
+        DbPool::Sqlite(pool) => {
+            crate::db::sqlite::attachment_repository::AttachmentRepository::new(
+                std::sync::Arc::new(pool.clone()),
+            )
+            .get_attachments_for_message(crate::core::types::DbUuid(message_id))
+            .await
+        }
+        DbPool::Postgres(pool) => {
+            crate::db::postgres::attachment_repository::PostgresAttachmentRepository::new(
+                std::sync::Arc::new(pool.clone()),
+            )
+            .get_attachments_for_message(message_id)
+            .await
+        }
+    }
+}
+
+fn sanitize_header_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '"' | '\\' | '/' | '\0'))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "attachment".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub async fn download_attachment(
     State(state): State<AppState>,
     AuthUser { user_id }: AuthUser,
@@ -776,24 +812,15 @@ pub async fn download_attachment(
     let msg = find_message_from_db(&state, message_id)
         .await?
         .ok_or_else(|| KestrelError::NotFound("Message not found".to_string()))?;
-    verify_account_ownership(&state, user_id, msg.account_id.0).await?;
+    let owns = verify_account_ownership(&state, user_id, msg.account_id.0).await?;
+    if !owns {
+        return Err(KestrelError::Forbidden(
+            "You do not own this account".to_string(),
+        ));
+    }
 
     // 2. Fetch the attachment metadata from DB
-    let attachment_repo =
-        crate::db::sqlite::attachment_repository::AttachmentRepository::new(match &state.db {
-            DbPool::Sqlite(pool) => std::sync::Arc::new(pool.clone()),
-            _ => {
-                return Err(KestrelError::Internal(Box::new(
-                    crate::core::error::SimpleError(
-                        "Postgres not implemented for attachments".into(),
-                    ),
-                )));
-            }
-        });
-
-    let attachments = attachment_repo
-        .get_attachments_for_message(crate::core::types::DbUuid(message_id))
-        .await?;
+    let attachments = get_attachments_for_message(&state, message_id).await?;
     let attachment = attachments
         .iter()
         .find(|a| a.filename == filename)
@@ -854,7 +881,8 @@ pub async fn download_attachment(
         })?;
 
     // 5. Stream to client
-    Ok(axum::response::Response::builder()
+    let safe_filename = sanitize_header_filename(&attachment.filename);
+    axum::response::Response::builder()
         .status(StatusCode::OK)
         .header(
             axum::http::header::CONTENT_TYPE,
@@ -862,10 +890,10 @@ pub async fn download_attachment(
         )
         .header(
             axum::http::header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", attachment.filename),
+            format!("attachment; filename=\"{}\"", safe_filename),
         )
         .body(axum::body::Body::from(bytes))
-        .unwrap())
+        .map_err(|e| KestrelError::Internal(Box::new(e)))
 }
 
 // --- Redirect Attachment (Task K-122) ---
@@ -889,21 +917,7 @@ pub async fn redirect_attachment(
     }
 
     // 3. Fetch attachment metadata from DB
-    let attachment_repo =
-        crate::db::sqlite::attachment_repository::AttachmentRepository::new(match &state.db {
-            DbPool::Sqlite(pool) => std::sync::Arc::new(pool.clone()),
-            _ => {
-                return Err(KestrelError::Internal(Box::new(
-                    crate::core::error::SimpleError(
-                        "Postgres not implemented for attachments".into(),
-                    ),
-                )));
-            }
-        });
-
-    let attachments = attachment_repo
-        .get_attachments_for_message(crate::core::types::DbUuid(message_id))
-        .await?;
+    let attachments = get_attachments_for_message(&state, message_id).await?;
 
     let attachment = attachments
         .iter()
@@ -1265,20 +1279,7 @@ pub async fn get_raw_eml(
     }
 
     // 1. Fetch attachments
-    let attachment_repo =
-        crate::db::sqlite::attachment_repository::AttachmentRepository::new(match &state.db {
-            DbPool::Sqlite(pool) => std::sync::Arc::new(pool.clone()),
-            _ => {
-                return Err(KestrelError::Internal(Box::new(
-                    crate::core::error::SimpleError(
-                        "Postgres not implemented for attachments".into(),
-                    ),
-                )));
-            }
-        });
-    let attachments = attachment_repo
-        .get_attachments_for_message(crate::core::types::DbUuid(message_id))
-        .await?;
+    let attachments = get_attachments_for_message(&state, message_id).await?;
 
     // 2. Fetch full body and plugin info if needed
     let mut body_text = msg.body_text.clone();
@@ -1451,4 +1452,18 @@ pub async fn block_sender(
     }
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_header_filename;
+
+    #[test]
+    fn sanitize_header_filename_strips_header_injection_and_path_chars() {
+        assert_eq!(
+            sanitize_header_filename("report.pdf\r\nX-Injected: \"evil\"/..\\"),
+            "report.pdfX-Injected: evil.."
+        );
+        assert_eq!(sanitize_header_filename("\r\n\"\\"), "attachment");
+    }
 }

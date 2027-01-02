@@ -1158,6 +1158,7 @@ async fn soft_delete_event_from_db(state: &AppState, event_id: Uuid) -> Result<(
 
 // --- Ownership verification helpers ---
 
+#[must_use = "the returned ownership boolean must be checked"]
 pub(crate) async fn verify_account_ownership(
     state: &AppState,
     user_id: Uuid,
