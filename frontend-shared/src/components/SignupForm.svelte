@@ -117,16 +117,20 @@
 </script>
 
 {#if enabled}
-  <form bind:this={formEl} onsubmit={submit} class="signup">
-    {#if heading}<h3>{heading}</h3>{/if}
-    {#if blurb}<p class="blurb">{blurb}</p>{/if}
+  <form
+    bind:this={formEl}
+    onsubmit={submit}
+    class="grid max-w-lg gap-3 text-sm text-[var(--k-fg,inherit)]"
+  >
+    {#if heading}<h3 class="m-0 text-lg">{heading}</h3>{/if}
+    {#if blurb}<p class="m-0 opacity-80">{blurb}</p>{/if}
 
     {#if status === 'sent'}
-      <p class="ok" role="status">Thanks &mdash; your message is on its way.</p>
+      <p class="m-0" role="status">Thanks &mdash; your message is on its way.</p>
     {:else}
-      <div class="row">
-        <label>
-          <span>Email</span>
+      <div class="flex flex-wrap gap-3">
+        <label class="grid flex-[1_1_12rem] gap-1">
+          <span class="text-xs opacity-80">Email</span>
           <input
             type="email"
             name="email"
@@ -134,137 +138,77 @@
             autocomplete="email"
             bind:value={email}
             disabled={status === 'sending'}
+            class="rounded-md border border-current/25 bg-current/6 px-2.5 py-2 [font:inherit] text-inherit"
           />
         </label>
 
         {#if variant === 'application'}
-          <label>
-            <span>Name</span>
-            <input type="text" name="name" autocomplete="name" bind:value={name} disabled={status === 'sending'} />
+          <label class="grid flex-[1_1_12rem] gap-1">
+            <span class="text-xs opacity-80">Name</span>
+            <input
+              type="text"
+              name="name"
+              autocomplete="name"
+              bind:value={name}
+              disabled={status === 'sending'}
+              class="rounded-md border border-current/25 bg-current/6 px-2.5 py-2 [font:inherit] text-inherit"
+            />
           </label>
         {/if}
       </div>
 
       {#if variant === 'application'}
-        <label class="full">
-          <span>What are you building, and with which provider?</span>
-          <textarea name="message" rows="4" bind:value={message} disabled={status === 'sending'}></textarea>
+        <label class="grid gap-1">
+          <span class="text-xs opacity-80">What are you building, and with which provider?</span>
+          <textarea
+            name="message"
+            rows="4"
+            bind:value={message}
+            disabled={status === 'sending'}
+            class="rounded-md border border-current/25 bg-current/6 px-2.5 py-2 [font:inherit] text-inherit"
+          ></textarea>
         </label>
 
-        <label class="full">
-          <span>Attachment (optional, max 2 MB)</span>
+        <label class="grid gap-1">
+          <span class="text-xs opacity-80">Attachment (optional, max 2 MB)</span>
           <input
             type="file"
             name="attachment"
             {accept}
             onchange={(event) => (attachment = event.currentTarget.files?.[0] ?? null)}
             disabled={status === 'sending'}
+            class="rounded-md border border-current/25 bg-current/6 px-2.5 py-2 [font:inherit] text-inherit"
           />
         </label>
       {/if}
 
       <!-- Honeypot: hidden from people, filled by naive bots. -->
-      <div class="hp" aria-hidden="true">
-        <label>
-          <span>Company website</span>
+      <div class="sr-only" aria-hidden="true">
+        <label class="grid gap-1">
+          <span class="text-xs opacity-80">Company website</span>
           <input type="text" name="_hp" tabindex="-1" autocomplete="off" bind:value={honeypot} />
         </label>
       </div>
 
       {#if turnstileSiteKey}
-        <div class="turnstile" bind:this={turnstileEl}></div>
+        <div bind:this={turnstileEl}></div>
       {/if}
 
       {#if status === 'error'}
-        <p class="err" role="alert">{error}</p>
+        <p class="m-0 text-red-400" role="alert">{error}</p>
       {/if}
 
-      <button type="submit" disabled={status === 'sending'}>
+      <button
+        type="submit"
+        disabled={status === 'sending'}
+        class="cursor-pointer justify-self-start rounded-md border-0 bg-[var(--k-accent,#f5b942)] px-3.5 py-2 [font:inherit] font-semibold text-[#111] disabled:cursor-progress disabled:opacity-60"
+      >
         {status === 'sending' ? 'Sending…' : submitLabel}
       </button>
-      <p class="fine">
+      <p class="m-0 text-[0.6875rem] opacity-60">
         We only use this to reply.{#if variant === 'application'}
           Max {MAX_ATTACHMENT_BYTES / 1024 / 1024} MB per file.{/if}
       </p>
     {/if}
   </form>
 {/if}
-
-<style>
-  .signup {
-    display: grid;
-    gap: 0.75rem;
-    max-width: 32rem;
-    color: var(--k-fg, inherit);
-    font-size: 0.875rem;
-  }
-  h3 {
-    margin: 0;
-    font-size: 1.125rem;
-  }
-  .blurb {
-    margin: 0;
-    opacity: 0.8;
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-  label {
-    display: grid;
-    gap: 0.25rem;
-    flex: 1 1 12rem;
-  }
-  .full {
-    display: grid;
-    gap: 0.25rem;
-  }
-  span {
-    font-size: 0.75rem;
-    opacity: 0.8;
-  }
-  input,
-  textarea {
-    padding: 0.5rem 0.625rem;
-    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-    border-radius: 0.375rem;
-    background: color-mix(in srgb, currentColor 6%, transparent);
-    color: inherit;
-    font: inherit;
-  }
-  .hp {
-    position: absolute;
-    left: -9999px;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  button {
-    justify-self: start;
-    padding: 0.5rem 0.9rem;
-    border: 0;
-    border-radius: 0.375rem;
-    background: var(--k-accent, #f5b942);
-    color: #111;
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.6;
-    cursor: progress;
-  }
-  .ok,
-  .err {
-    margin: 0;
-  }
-  .err {
-    color: #f87171;
-  }
-  .fine {
-    margin: 0;
-    font-size: 0.6875rem;
-    opacity: 0.6;
-  }
-</style>

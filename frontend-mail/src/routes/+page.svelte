@@ -170,7 +170,8 @@
   let scopedAccountIds = $derived.by(() => {
     if (activeAccountId !== 'all') return [activeAccountId];
     if (!profilesStore.loaded) return ['all'];
-    return profilesStore.getActiveProfile().accountIds as string[];
+    const scope = profilesStore.getActiveProfile().scope;
+    return scope.kind === 'all' ? ['all'] : scope.accountIds;
   });
 
   function toSidebarAccount(a: { id: string; provider: string; provider_account_id: string; display_name: string }) {
