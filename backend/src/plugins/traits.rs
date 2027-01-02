@@ -197,6 +197,30 @@ pub struct BusyBlock {
 }
 
 // ─────────────────────────────────────────────
+// Calendar Export Interface (K-1598 slice 1 — opt-in)
+// ─────────────────────────────────────────────
+
+/// One page returned by a provider's bulk calendar export pull.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ExportEventsPage {
+    pub events: Vec<EventPayload>,
+    pub next_cursor: String,
+    pub complete: bool,
+}
+
+/// Optional bulk-export trait mirroring `kestrel:provider/calendar-export`.
+#[async_trait]
+pub trait CalendarExport: Send + Sync {
+    async fn export_events(
+        &self,
+        auth_token: &str,
+        calendar_external_id: &str,
+        cursor: &str,
+        limit: u32,
+    ) -> Result<ExportEventsPage, PluginError>;
+}
+
+// ─────────────────────────────────────────────
 // Provider Branding Interface (mirrors WIT)
 // ─────────────────────────────────────────────
 
@@ -227,6 +251,11 @@ pub trait ProviderPlugin:
 {
     /// Unique identifier for this plugin (e.g. "gmail", "outlook").
     fn id(&self) -> &str;
+
+    /// Optional opt-in bulk calendar export surface (`K-1598`).
+    fn as_calendar_export(&self) -> Option<&dyn CalendarExport> {
+        None
+    }
 }
 
 // ─────────────────────────────────────────────

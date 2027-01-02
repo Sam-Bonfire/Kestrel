@@ -36,6 +36,10 @@ impl LoadedPlugin {
     pub fn as_webhook_handler(&self) -> &dyn super::traits::WebhookHandler {
         self.plugin.as_ref()
     }
+
+    pub fn as_calendar_export(&self) -> Option<&dyn super::traits::CalendarExport> {
+        self.plugin.as_calendar_export()
+    }
 }
 
 /// Manages loading and querying of provider plugins.

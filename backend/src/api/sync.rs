@@ -1179,8 +1179,10 @@ pub async fn sync_account_calendars(
     };
 
     let calendars_for_account = cal_repo.list_by_account(account.id.0).await?;
+    let mut synced_calendars: Vec<(Uuid, String)> = Vec::new();
 
     for payload in calendars {
+        let external_cal_id = payload.id.clone();
         let existing = calendars_for_account
             .iter()
             .find(|c| c.external_id == payload.id)
@@ -1210,6 +1212,7 @@ pub async fn sync_account_calendars(
                 id
             }
         };
+        synced_calendars.push((calendar_db_id, external_cal_id));
         if payload.is_primary || default_calendar_id.is_none() {
             default_calendar_id = Some(calendar_db_id);
         }
@@ -1375,6 +1378,34 @@ pub async fn sync_account_calendars(
                 items_synced: synced_count as u32,
                 total_items: Some(total_items),
             });
+        }
+    }
+
+    if let Some(exporter) = plugin.as_calendar_export() {
+        for (cal_db_id, cal_external_id) in &synced_calendars {
+            match super::calendar_export::drain_calendar_export(
+                &state.db,
+                event_repo.as_ref(),
+                exporter,
+                token,
+                account.id.0,
+                *cal_db_id,
+                cal_external_id,
+            )
+            .await
+            {
+                Ok(stats) => {
+                    synced_count += stats.events_upserted as i64;
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        account_id = %account.id.0,
+                        calendar_id = %cal_db_id,
+                        error = %err,
+                        "Calendar bulk export drain failed; cursor preserved for retry"
+                    );
+                }
+            }
         }
     }
 
