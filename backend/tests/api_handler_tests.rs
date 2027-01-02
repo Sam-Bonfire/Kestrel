@@ -1919,3 +1919,102 @@ async fn test_event_detail_exposes_and_dismisses_conflict() {
     .unwrap();
     assert!(dismissed["conflict"].is_null());
 }
+
+#[tokio::test]
+async fn test_import_ics_uid_upsert_rrule_and_rsvp_attendee() {
+    let state = create_test_state().await;
+    let app = create_router(state.clone());
+    let (user_id, token) = register_and_get_token(&app, "ics_upsert@kestrel.dev").await;
+    let user_uuid = uuid::Uuid::parse_str(&user_id).unwrap();
+    let account = seed_account(&state.db, user_uuid, "google", "Work Calendar").await;
+    let cal = seed_calendar(&state.db, account.id.0, "Team", true).await;
+
+    let ics_v1 = format!(
+        concat!(
+            "BEGIN:VCALENDAR\r\n",
+            "BEGIN:VEVENT\r\n",
+            "UID:weekly-sync-k1628@kestrel.dev\r\n",
+            "SUMMARY:Weekly Sync v1\r\n",
+            "DTSTART:20261102T090000Z\r\n",
+            "DTEND:20261102T100000Z\r\n",
+            "RRULE:FREQ=WEEKLY;BYDAY=MO\r\n",
+            "ATTENDEE;CN=Owner;PARTSTAT=NEEDS-ACTION:mailto:{}\r\n",
+            "END:VEVENT\r\n",
+            "END:VCALENDAR\r\n",
+        ),
+        account.provider_account_id
+    );
+
+    let res1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/events/import-ics")
+                .header("authorization", format!("Bearer {}", token))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "calendar_id": cal.id.0, "ics_body": ics_v1 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res1.status(), StatusCode::CREATED);
+    let created: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(res1.into_body(), 65536).await.unwrap())
+            .unwrap();
+    let event_id = created["id"].as_str().unwrap().to_string();
+
+    // Re-import with same UID updates in place (200 OK, same ID)
+    let ics_v2 = ics_v1.replace("Weekly Sync v1", "Weekly Sync v2");
+    let res2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/events/import-ics")
+                .header("authorization", format!("Bearer {}", token))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "calendar_id": cal.id.0, "ics_body": ics_v2 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res2.status(), StatusCode::OK);
+    let updated: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(res2.into_body(), 65536).await.unwrap())
+            .unwrap();
+    assert_eq!(updated["id"], event_id);
+    assert_eq!(updated["title"], "Weekly Sync v2");
+
+    // RSVP updates both event status and matching attendee PARTSTAT
+    let rsvp_res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/events/{}/rsvp", event_id))
+                .header("authorization", format!("Bearer {}", token))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "status": "accepted" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rsvp_res.status(), StatusCode::OK);
+    let detail: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(rsvp_res.into_body(), 65536)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(detail["recurrence_rules"], "FREQ=WEEKLY;BYDAY=MO");
+    assert_eq!(detail["status"], "accepted");
+    let attendees: serde_json::Value =
+        serde_json::from_str(detail["attendees"].as_str().unwrap()).unwrap();
+    assert_eq!(attendees[0]["status"], "accepted");
+}
