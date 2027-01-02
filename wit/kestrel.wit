@@ -145,6 +145,29 @@ interface calendar-provider {
 }
 
 // ─────────────────────────────────────────────
+// Calendar Export Interface (K-1598 slice 1 — opt-in)
+// ─────────────────────────────────────────────
+
+interface calendar-export {
+    use calendar-provider.{event-payload};
+
+    /// Opaque provider cursor persisted between bulk pulls.
+    record export-events-page {
+        events: list<event-payload>,
+        next-cursor: string,
+        complete: bool,
+    }
+
+    /// Bulk pull of a provider calendar. Empty cursor starts from the beginning.
+    export-events: func(
+        auth-token: string,
+        calendar-external-id: string,
+        cursor: string,
+        limit: u32,
+    ) -> result<export-events-page, string>;
+}
+
+// ─────────────────────────────────────────────
 // Provider Branding Interface
 // ─────────────────────────────────────────────
 

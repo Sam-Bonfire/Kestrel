@@ -3,6 +3,7 @@ pub mod auth;
 pub mod availability;
 pub mod booking;
 pub mod booking_slots;
+pub mod calendar_export;
 pub mod calendars;
 pub mod clips;
 pub mod contacts;

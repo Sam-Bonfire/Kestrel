@@ -1,6 +1,6 @@
 # Spec: CalDAV export via a `calendar-export` WIT interface (K-1598)
 
-Status: design (read first, write later). Nothing here is implemented yet.
+Status: slice 1 implemented (WIT `interface calendar-export`, Rust `CalendarExport` trait, `022_calendar_export_cursors.sql` for SQLite & Postgres, bounded drain loop in `backend/src/api/calendar_export.rs`, integration tests). Slice 2 (full CalDAV verbs) remains out of scope.
 
 ## What exists today
 
