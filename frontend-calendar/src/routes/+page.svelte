@@ -407,6 +407,7 @@
             };
             events = res.events.map((e: any) => ({
               id: e.occurrence_id || e.id,
+              eventId: e.id,
               title: e.title || 'Untitled Event',
               date: new Date(e.start_time * 1000).toISOString().split('T')[0],
               startTime: new Date(e.start_time * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
@@ -417,9 +418,12 @@
               calendarId: e.calendar_id || accounts[0]?.calendars[0]?.id || '1a',
               category: 'Work',
               priority: 'None',
-              status: 'Scheduled',
+              status: e.status || 'Scheduled',
               organizer: e.organizer_name || e.organizer_email || 'Unknown',
               attendees: parseAttendees(e.attendees),
+              rrule: e.rrule || undefined,
+              hasConflict: Boolean(e.has_conflict),
+              conflict: null,
               rsvpStatus: 'maybe'
             }));
             if (pendingDeepLinkEventId) {
@@ -1397,6 +1401,14 @@
       onSave={(updatedEvent) => {
         handleSaveEvent(updatedEvent);
         selectedEvent = null;
+      }}
+      onEventUpdated={(updatedEvent) => {
+        selectedEvent = updatedEvent;
+        events = events.map((ev: any) =>
+          (ev.eventId || ev.id) === (updatedEvent.eventId || updatedEvent.id)
+            ? { ...ev, ...updatedEvent, id: ev.id }
+            : ev
+        );
       }}
       onDelete={() => {
         if (selectedEvent) handleDeleteEvent(selectedEvent.id);

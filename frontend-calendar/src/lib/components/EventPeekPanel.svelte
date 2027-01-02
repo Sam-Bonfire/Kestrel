@@ -8,25 +8,15 @@
   import type { Schedulable, FreeSlot } from '@kestrel/shared';
   import { formatCountdown } from '@kestrel/shared';
   import { openUrl } from '@tauri-apps/plugin-opener';
+  import {
+    mapApiEventToUi,
+    resolveBackendEventId,
+    type ApiEventDetail,
+    type EventConflictInfo,
+    type EventUiFields
+  } from '$lib/utils/eventDetail';
 
-  export interface EventDetail {
-    id?: string;
-    title: string;
-    date: string;
-    startTime: string;
-    endTime: string;
-    description?: string;
-    color: string;
-    location?: string;
-    category?: string;
-    organizer?: string;
-    priority?: string;
-    status?: string;
-    attendees?: { name?: string; email: string; status?: 'accepted' | 'declined' | 'tentative' | 'needsAction'; rsvp?: 'yes' | 'no' | 'maybe' }[];
-    rsvpStatus?: 'yes' | 'no' | 'maybe' | 'none';
-    isAllDay?: boolean;
-    calendarId?: string;
-  }
+  export type EventDetail = EventUiFields;
 
   let {
     event = null,
@@ -38,6 +28,7 @@
     suggestedSlot = null,
     onClose = () => {},
     onSave = (eventData: any) => {},
+    onEventUpdated = (eventData: EventDetail) => {},
     onDelete = () => {}
   } = $props<{
     event?: EventDetail | null;
@@ -49,6 +40,7 @@
     suggestedSlot?: FreeSlot | null;
     onClose?: () => void;
     onSave?: (eventData: any) => void;
+    onEventUpdated?: (eventData: EventDetail) => void;
     onDelete?: () => void;
   }>();
 
@@ -118,6 +110,41 @@
   let newPollText = $state('');
   let pollError = $state<string | null>(null);
   let pollsLoadedFor: string | null = $state(null);
+  let activeConflict = $state<EventConflictInfo | null>(null);
+  let conflictLoadedFor: string | null = $state(null);
+
+  async function loadConflict(backendEventId: string) {
+    conflictLoadedFor = backendEventId;
+    try {
+      const api = await import('@kestrel/shared/api');
+      const detail = (await api.getEvent(backendEventId)) as ApiEventDetail;
+      if (conflictLoadedFor === backendEventId) {
+        activeConflict = detail.conflict ?? null;
+      }
+    } catch (e) {
+      console.error('Failed to load event conflict details:', e);
+    }
+  }
+
+  async function resolveConflict(action: 'keep' | 'restore') {
+    const backendEventId = resolveBackendEventId(event);
+    if (!event || !backendEventId) return;
+    if (action === 'restore' && !activeConflict?.revision_id) return;
+    try {
+      const api = await import('@kestrel/shared/api');
+      if (action === 'keep') {
+        await api.dismissEventConflict(backendEventId);
+      } else {
+        await api.restoreRevision(activeConflict!.revision_id);
+      }
+      const refreshed = (await api.getEvent(backendEventId)) as ApiEventDetail;
+      const mapped = mapApiEventToUi(refreshed, event);
+      activeConflict = mapped.conflict ?? null;
+      onEventUpdated(mapped);
+    } catch (e) {
+      console.error('Failed to resolve event conflict:', e);
+    }
+  }
 
   async function loadPolls(eventId: string) {
     pollsLoadedFor = eventId;
@@ -132,7 +159,8 @@
   }
 
   async function addPoll() {
-    if (!event?.id) return;
+    const backendEventId = resolveBackendEventId(event);
+    if (!backendEventId) return;
     const [questionPart, optionsPart] = newPollText.split('?');
     const options = (optionsPart ?? '')
       .split(';')
@@ -142,7 +170,7 @@
     if (!questionPart?.trim() || options.length < 2) return;
     try {
       const { createEventPoll } = await import('@kestrel/shared/api');
-      const created = await createEventPoll(event.id, question, options);
+      const created = await createEventPoll(backendEventId, question, options);
       polls = [...polls, { ...created, votes: [] }];
       newPollText = '';
       pollError = null;
@@ -152,10 +180,11 @@
   }
 
   async function castVote(pollId: string, option_index: number) {
-    if (!event?.id || !voterEmail.trim()) return;
+    const backendEventId = resolveBackendEventId(event);
+    if (!backendEventId || !voterEmail.trim()) return;
     try {
       const { voteEventPoll } = await import('@kestrel/shared/api');
-      await voteEventPoll(event.id, pollId, voterEmail.trim(), option_index);
+      await voteEventPoll(backendEventId, pollId, voterEmail.trim(), option_index);
       polls = polls.map((p) =>
         p.id === pollId
           ? { ...p, votes: [...p.votes, { voter_email: voterEmail.trim().toLowerCase(), option_index }] }
@@ -169,13 +198,21 @@
   // Hydrate data when component mounts or event changes
   $effect(() => {
     if (event) {
+      const backendEventId = resolveBackendEventId(event);
       if (event.id !== currentEventId) {
         isEditing = !event.id;
         initialSnapshot = JSON.parse(JSON.stringify(event));
         currentEventId = event.id;
         polls = [];
         pollError = null;
-        if (event.id) loadPolls(event.id);
+        activeConflict = event.conflict ?? null;
+        conflictLoadedFor = null;
+        if (backendEventId) {
+          loadPolls(backendEventId);
+          if (event.hasConflict && !event.conflict) {
+            loadConflict(backendEventId);
+          }
+        }
       }
 
       title = event.title || '';
@@ -296,7 +333,7 @@
     tabindex="-1"
   >
     <!-- Header -->
-    {#if event?.conflict}
+    {#if activeConflict}
       <div class="px-4 py-3 bg-[#422c10] border-b border-[#634218] flex flex-col gap-2">
         <div class="text-[13px] text-[#ffc16b] font-medium flex items-center gap-1.5">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
@@ -304,23 +341,13 @@
         </div>
         <div class="flex items-center gap-2">
           <button
-            onclick={async () => {
-              const api = await import('@kestrel/shared/api');
-              await api.dismissEventConflict(event!.id!);
-              const refreshed = await api.getEvent(event!.id!);
-              Object.assign(event, refreshed);
-            }}
+            onclick={() => resolveConflict('keep')}
             class="px-3 py-1.5 bg-[#634218] hover:bg-[#7a521e] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
           >
             Keep mine
           </button>
           <button
-            onclick={async () => {
-              const api = await import('@kestrel/shared/api');
-              await api.restoreRevision(event!.conflict!.revision_id);
-              const refreshed = await api.getEvent(event!.id!);
-              Object.assign(event, refreshed);
-            }}
+            onclick={() => resolveConflict('restore')}
             class="px-3 py-1.5 bg-white text-black hover:bg-neutral-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
           >
             Use server version

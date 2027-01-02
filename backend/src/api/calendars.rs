@@ -355,18 +355,17 @@ pub struct EventDetail {
     pub updated_at: i64,
 }
 
-pub async fn get_event(
-    State(state): State<AppState>,
-    AuthUser { user_id }: AuthUser,
-    Path(event_id): Path<Uuid>,
-) -> Result<Json<EventDetail>, KestrelError> {
-    let event = find_event_from_db(&state, event_id).await?;
-    let event = event.ok_or_else(|| KestrelError::NotFound("Event not found".to_string()))?;
+async fn build_event_detail(
+    state: &AppState,
+    event: CalendarEvent,
+) -> Result<EventDetail, KestrelError> {
+    let conflict = if event.has_conflict {
+        super::revisions::latest_conflict_info(state, "calendar_event", event.id.0).await?
+    } else {
+        None
+    };
 
-    // Verify ownership through account
-    verify_event_ownership(&state, user_id, &event).await?;
-
-    Ok(Json(EventDetail {
+    Ok(EventDetail {
         id: event.id.0,
         account_id: event.account_id.0,
         calendar_id: event.calendar_id.0,
@@ -382,14 +381,24 @@ pub async fn get_event(
         organizer_name: event.organizer_name,
         attendees: event.attendees,
         status: event.status,
-        conflict: if event.has_conflict {
-            super::revisions::latest_conflict_info(&state, "event", event.id.0).await?
-        } else {
-            None
-        },
+        conflict,
         created_at: event.created_at,
         updated_at: event.updated_at,
-    }))
+    })
+}
+
+pub async fn get_event(
+    State(state): State<AppState>,
+    AuthUser { user_id }: AuthUser,
+    Path(event_id): Path<Uuid>,
+) -> Result<Json<EventDetail>, KestrelError> {
+    let event = find_event_from_db(&state, event_id).await?;
+    let event = event.ok_or_else(|| KestrelError::NotFound("Event not found".to_string()))?;
+
+    // Verify ownership through account
+    verify_event_ownership(&state, user_id, &event).await?;
+
+    Ok(Json(build_event_detail(&state, event).await?))
 }
 
 pub(crate) async fn find_event_from_db(
@@ -675,30 +684,7 @@ pub async fn update_event(
 
     upsert_event_to_db(&state, &event).await?;
 
-    Ok(Json(EventDetail {
-        id: event.id.0,
-        account_id: event.account_id.0,
-        calendar_id: event.calendar_id.0,
-        external_id: event.external_id,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        start_time: event.start_time,
-        end_time: event.end_time,
-        is_all_day: event.is_all_day,
-        recurrence_rules: event.recurrence_rules,
-        organizer_email: event.organizer_email,
-        organizer_name: event.organizer_name,
-        attendees: event.attendees,
-        status: event.status,
-        conflict: if event.has_conflict {
-            super::revisions::latest_conflict_info(&state, "event", event.id.0).await?
-        } else {
-            None
-        },
-        created_at: event.created_at,
-        updated_at: event.updated_at,
-    }))
+    Ok(Json(build_event_detail(&state, event).await?))
 }
 
 // --- K-225: POST /api/v1/events/rsvp_external ---
@@ -991,30 +977,7 @@ pub async fn rsvp_event(
         }
     }
 
-    Ok(Json(EventDetail {
-        id: event.id.0,
-        account_id: event.account_id.0,
-        calendar_id: event.calendar_id.0,
-        external_id: event.external_id,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        start_time: event.start_time,
-        end_time: event.end_time,
-        is_all_day: event.is_all_day,
-        recurrence_rules: event.recurrence_rules,
-        organizer_email: event.organizer_email,
-        organizer_name: event.organizer_name,
-        attendees: event.attendees,
-        status: event.status,
-        conflict: if event.has_conflict {
-            super::revisions::latest_conflict_info(&state, "event", event.id.0).await?
-        } else {
-            None
-        },
-        created_at: event.created_at,
-        updated_at: event.updated_at,
-    }))
+    Ok(Json(build_event_detail(&state, event).await?))
 }
 
 pub async fn dismiss_event_conflict(
@@ -1123,30 +1086,7 @@ pub async fn rsvp_external(
 
     upsert_event_to_db(&state, &event).await?;
 
-    Ok(Json(EventDetail {
-        id: event.id.0,
-        account_id: event.account_id.0,
-        calendar_id: event.calendar_id.0,
-        external_id: event.external_id,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        start_time: event.start_time,
-        end_time: event.end_time,
-        is_all_day: event.is_all_day,
-        recurrence_rules: event.recurrence_rules,
-        organizer_email: event.organizer_email,
-        organizer_name: event.organizer_name,
-        attendees: event.attendees,
-        status: event.status,
-        conflict: if event.has_conflict {
-            super::revisions::latest_conflict_info(&state, "event", event.id.0).await?
-        } else {
-            None
-        },
-        created_at: event.created_at,
-        updated_at: event.updated_at,
-    }))
+    Ok(Json(build_event_detail(&state, event).await?))
 }
 
 // --- K-054: DELETE /api/v1/events/:id ---
@@ -1283,18 +1223,14 @@ pub fn escape_ics(s: &str) -> String {
 }
 
 pub fn format_ics_datetime(ts: i64, is_all_day: bool) -> String {
+    let dt = chrono::Utc
+        .timestamp_opt(ts, 0)
+        .single()
+        .unwrap_or(chrono::DateTime::UNIX_EPOCH);
     if is_all_day {
-        chrono::Utc
-            .timestamp_opt(ts, 0)
-            .unwrap()
-            .format("%Y%m%d")
-            .to_string()
+        dt.format("%Y%m%d").to_string()
     } else {
-        chrono::Utc
-            .timestamp_opt(ts, 0)
-            .unwrap()
-            .format("%Y%m%dT%H%M%SZ")
-            .to_string()
+        dt.format("%Y%m%dT%H%M%SZ").to_string()
     }
 }
 
@@ -1608,6 +1544,8 @@ mod tests {
             .timestamp();
         assert_eq!(format_ics_datetime(ts, false), "20231028T143045Z");
         assert_eq!(format_ics_datetime(ts, true), "20231028");
+        assert_eq!(format_ics_datetime(i64::MAX, false), "19700101T000000Z");
+        assert_eq!(format_ics_datetime(i64::MIN, true), "19700101");
     }
     use crate::core::types::DbUuid;
 
