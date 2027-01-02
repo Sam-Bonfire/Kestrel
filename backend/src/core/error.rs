@@ -26,6 +26,8 @@ pub enum KestrelError {
     Conflict(String),
     #[error("Bad request: {0}")]
     BadRequest(String),
+    #[error("Payload too large: {0}")]
+    PayloadTooLarge(String),
     #[error("Bad gateway: {0}")]
     BadGateway(String),
     #[error("Service unavailable: {0}")]
@@ -46,6 +48,7 @@ impl IntoResponse for KestrelError {
             KestrelError::Forbidden(_) => StatusCode::FORBIDDEN,
             KestrelError::Conflict(_) => StatusCode::CONFLICT,
             KestrelError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            KestrelError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             KestrelError::BadGateway(_) => StatusCode::BAD_GATEWAY,
             KestrelError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             KestrelError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -54,11 +57,16 @@ impl IntoResponse for KestrelError {
         let body = match &self {
             KestrelError::ReauthRequired(msg) => axum::Json(serde_json::json!({
                 "error": msg,
+                "message": msg,
                 "reauth_required": true,
             })),
-            _ => axum::Json(serde_json::json!({
-                "error": self.to_string(),
-            })),
+            _ => {
+                let message = self.to_string();
+                axum::Json(serde_json::json!({
+                    "error": message,
+                    "message": message,
+                }))
+            }
         };
 
         (status, body).into_response()
