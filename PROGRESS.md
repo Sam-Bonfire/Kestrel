@@ -378,3 +378,21 @@ Notes:
 - `plugins/outlook/build.log` is a stray build artifact that should not be committed.
 - Real OAuth verification requires live Gmail/Outlook client credentials (`GMAIL_CLIENT_ID/SECRET`, `OUTLOOK_CLIENT_ID/SECRET`, `KESTREL_BASE_URL`).
 
+---
+
+# Post-Review Remediation (2027-01-01)
+
+Follow-up PRs targeting `dev` after the `origin/main` (`869d4c5`) vs `origin/dev` (`7908a66`) code review:
+
+| PR | Scope | Status at doc update |
+|----|-------|----------------------|
+| `#348` | Tauri Rust/JS version alignment, `dompurify 3.5.3`, Cargo audit fixes, `check:tauri-versions` gate | Merged (`1e14694`) |
+| `#349` | `auth::token` 16 KiB body cap, `sync` decrypt warning logs, `{ error, message }` payload | Merged (`b8043cc`) |
+| `#352` | `K-1635` event conflict banner fix (`calendar_event`, `eventDetail.ts`), safe `format_ics_datetime` | Merged (`4c6e9dc`) |
+| `#356` | `SignupForm.svelte` Tailwind v4 conversion, typed `profilesStore` `AccountScope` | Merged (`6c9f7b7`) |
+| `#353` | `K-1628` `calendar_ics.rs` extraction, UID upsert, `RRULE`, RSVP attendee `PARTSTAT` | Open (rebased onto `dev`) |
+| `#354` | `windows-latest` `GITHUB_PATH` fix for `jdx/mise-action@v4` `unzip` | Open |
+| `#355` | `map_wasm_error`, `crypto::decrypt_aes_gcm`, `config::resolve_secret_with` dedupe | Open |
+| `#357` | `K-1598` CalDAV export WIT slice 1 (`022_calendar_export_cursors.sql`, drain loop, tests) | Open |
+| `#358` | `download_attachment` IDOR fix, `#[must_use]` ownership checks, `PostgresAttachmentRepository` | Open |
+
