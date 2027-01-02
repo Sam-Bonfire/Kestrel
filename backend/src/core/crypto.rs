@@ -44,6 +44,40 @@ pub fn encrypt(plaintext: &str, master_key: &str) -> Result<String, KestrelError
     Ok(format!("v2:{}:{}:{}", salt_b64, nonce_b64, ciphertext_b64))
 }
 
+fn decrypt_aes_gcm(
+    key_bytes: &[u8],
+    nonce_b64: &str,
+    ciphertext_b64: &str,
+    label: &str,
+) -> Result<String, KestrelError> {
+    let nonce_bytes = STANDARD.decode(nonce_b64).map_err(|_| {
+        KestrelError::ReauthRequired(format!("Invalid nonce in {label} ciphertext"))
+    })?;
+    let ciphertext_bytes = STANDARD.decode(ciphertext_b64).map_err(|_| {
+        KestrelError::ReauthRequired(format!("Invalid base64 in {label} ciphertext"))
+    })?;
+    let nonce = Nonce::try_from(nonce_bytes.as_slice()).map_err(|_| {
+        KestrelError::ReauthRequired(format!("Invalid nonce length in {label} ciphertext"))
+    })?;
+    let cipher = Aes256Gcm::new_from_slice(key_bytes).map_err(|e| {
+        KestrelError::Internal(Box::new(SimpleError(format!("Cipher init failed: {}", e))))
+    })?;
+    let plaintext = cipher
+        .decrypt(&nonce, ciphertext_bytes.as_ref())
+        .map_err(|_| {
+            KestrelError::ReauthRequired(format!(
+                "Decryption failed: invalid key or corrupted {label} vault payload"
+            ))
+        })?;
+
+    String::from_utf8(plaintext).map_err(|e| {
+        KestrelError::Internal(Box::new(SimpleError(format!(
+            "Invalid UTF-8 in decrypted string: {}",
+            e
+        ))))
+    })
+}
+
 #[allow(deprecated)]
 pub fn decrypt(encrypted: &str, master_key: &str) -> Result<String, KestrelError> {
     if encrypted.is_empty() {
@@ -61,19 +95,6 @@ pub fn decrypt(encrypted: &str, master_key: &str) -> Result<String, KestrelError
         let salt_bytes = STANDARD
             .decode(parts[1])
             .map_err(|_| KestrelError::ReauthRequired("Invalid salt in ciphertext".to_string()))?;
-        let nonce_bytes = STANDARD
-            .decode(parts[2])
-            .map_err(|_| KestrelError::ReauthRequired("Invalid nonce in ciphertext".to_string()))?;
-        let ciphertext_bytes = STANDARD.decode(parts[3]).map_err(|_| {
-            KestrelError::ReauthRequired("Invalid base64 in ciphertext".to_string())
-        })?;
-
-        if nonce_bytes.len() != 12 {
-            return Err(KestrelError::ReauthRequired(
-                "Invalid nonce length".to_string(),
-            ));
-        }
-
         let mut key_bytes = [0u8; 32];
         Argon2::default()
             .hash_password_into(master_key.as_bytes(), &salt_bytes, &mut key_bytes)
@@ -84,25 +105,7 @@ pub fn decrypt(encrypted: &str, master_key: &str) -> Result<String, KestrelError
                 ))))
             })?;
 
-        let cipher = Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| {
-            KestrelError::Internal(Box::new(SimpleError(format!("Cipher init failed: {}", e))))
-        })?;
-        let nonce = Nonce::from_slice(&nonce_bytes);
-
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext_bytes.as_ref())
-            .map_err(|_| {
-                KestrelError::ReauthRequired(
-                    "Decryption failed: invalid key or corrupted vault payload".to_string(),
-                )
-            })?;
-
-        return String::from_utf8(plaintext).map_err(|e| {
-            KestrelError::Internal(Box::new(SimpleError(format!(
-                "Invalid UTF-8 in decrypted string: {}",
-                e
-            ))))
-        });
+        return decrypt_aes_gcm(&key_bytes, parts[2], parts[3], "v2");
     }
 
     if encrypted.starts_with("v1:") {
@@ -113,41 +116,11 @@ pub fn decrypt(encrypted: &str, master_key: &str) -> Result<String, KestrelError
             ));
         }
 
-        let nonce_bytes = STANDARD.decode(parts[1]).map_err(|_| {
-            KestrelError::ReauthRequired("Invalid nonce in v1 ciphertext".to_string())
-        })?;
-        let ciphertext_bytes = STANDARD.decode(parts[2]).map_err(|_| {
-            KestrelError::ReauthRequired("Invalid base64 in v1 ciphertext".to_string())
-        })?;
-
-        if nonce_bytes.len() != 12 {
-            return Err(KestrelError::ReauthRequired(
-                "Invalid nonce length in v1 ciphertext".to_string(),
-            ));
-        }
-
         let mut hasher = Sha256::new();
         hasher.update(master_key.as_bytes());
-        let result = hasher.finalize();
-        let cipher = Aes256Gcm::new_from_slice(result.as_slice()).map_err(|e| {
-            KestrelError::Internal(Box::new(SimpleError(format!("Cipher init failed: {}", e))))
-        })?;
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let key_bytes = hasher.finalize();
 
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext_bytes.as_ref())
-            .map_err(|_| {
-                KestrelError::ReauthRequired(
-                    "Decryption failed: invalid key or corrupted v1 vault payload".to_string(),
-                )
-            })?;
-
-        return String::from_utf8(plaintext).map_err(|e| {
-            KestrelError::Internal(Box::new(SimpleError(format!(
-                "Invalid UTF-8 in decrypted string: {}",
-                e
-            ))))
-        });
+        return decrypt_aes_gcm(key_bytes.as_slice(), parts[1], parts[2], "v1");
     }
 
     // Unprefixed or legacy unencrypted token: reject silent plaintext usage

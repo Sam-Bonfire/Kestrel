@@ -10,6 +10,15 @@ use super::traits::{
 };
 use super::wasm_runtime::{WasmEngine, WasmState};
 
+fn map_wasm_error(e: impl std::fmt::Display) -> PluginError {
+    let msg = e.to_string();
+    if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
+        PluginError(format!("LIMIT_EXCEEDED: {}", msg))
+    } else {
+        PluginError(msg)
+    }
+}
+
 pub struct WasmPlugin {
     id: String,
     branding: BrandingPayload,
@@ -60,25 +69,11 @@ impl WasmPlugin {
         let mut store = self
             .engine
             .create_store(self.branding.hosts.clone())
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
         let instance =
             KestrelPlugin::instantiate_async(&mut store, &self.component, &self.engine.linker)
                 .await
-                .map_err(|e| {
-                    let msg = e.to_string();
-                    if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                        PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                    } else {
-                        PluginError(msg)
-                    }
-                })?;
+                .map_err(map_wasm_error)?;
 
         Ok((store, instance))
     }
@@ -103,14 +98,7 @@ impl MailProvider for WasmPlugin {
             .kestrel_provider_mail_provider()
             .call_sync_mail(&mut store, auth_token, cursor)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(SyncResult {
@@ -149,14 +137,7 @@ impl MailProvider for WasmPlugin {
             .kestrel_provider_mail_provider()
             .call_fetch_message_body(&mut store, auth_token, external_id)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(MessageBody {
@@ -197,14 +178,7 @@ impl MailProvider for WasmPlugin {
             .kestrel_provider_mail_provider()
             .call_send_message(&mut store, auth_token, &wit_payload)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(_) => Ok(()),
@@ -219,14 +193,7 @@ impl MailProvider for WasmPlugin {
             .kestrel_provider_mail_provider()
             .call_get_vacation(&mut store, auth_token)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(VacationSettings {
@@ -260,14 +227,7 @@ impl MailProvider for WasmPlugin {
             .kestrel_provider_mail_provider()
             .call_set_vacation(&mut store, auth_token, &wit_settings)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(_) => Ok(()),
@@ -292,14 +252,7 @@ impl MailProvider for WasmPlugin {
                 external_attachment_id,
             )
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(res),
@@ -321,14 +274,8 @@ impl MailProvider for WasmPlugin {
             ));
         }
 
-        let parsed_url = reqwest::Url::parse(external_attachment_id).map_err(|e| {
-            let msg = e.to_string();
-            if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-            } else {
-                PluginError(msg)
-            }
-        })?;
+        let parsed_url =
+            reqwest::Url::parse(external_attachment_id).map_err(|e| PluginError(e.to_string()))?;
 
         if parsed_url.scheme() != "https" {
             return Err(PluginError("Only HTTPS URLs are allowed".to_string()));
@@ -367,14 +314,7 @@ impl CalendarProvider for WasmPlugin {
             .kestrel_provider_calendar_provider()
             .call_fetch_calendars(&mut store, auth_token)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(res
@@ -402,14 +342,7 @@ impl CalendarProvider for WasmPlugin {
             .kestrel_provider_calendar_provider()
             .call_fetch_events(&mut store, auth_token, start_time, end_time)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(res) => Ok(res
@@ -464,14 +397,7 @@ impl CalendarProvider for WasmPlugin {
             .kestrel_provider_calendar_provider()
             .call_mutate_event(&mut store, auth_token, action, &wit_payload)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(_) => Ok(()),
@@ -486,14 +412,7 @@ impl CalendarProvider for WasmPlugin {
             .kestrel_provider_calendar_provider()
             .call_delete_event(&mut store, auth_token, external_id)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(_) => Ok(()),
@@ -514,14 +433,7 @@ impl CalendarProvider for WasmPlugin {
             .kestrel_provider_calendar_provider()
             .call_query_freebusy(&mut store, auth_token, emails, start_time, end_time)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("fuel") || msg.contains("epoch") || msg.contains("memory") {
-                    PluginError(format!("LIMIT_EXCEEDED: {}", msg))
-                } else {
-                    PluginError(msg)
-                }
-            })?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(blocks) => Ok(blocks
@@ -557,7 +469,7 @@ impl super::traits::WebhookHandler for WasmPlugin {
             .kestrel_provider_webhook_handler()
             .call_handle_webhook(&mut store, webhook_secret, &query_params, &body)
             .await
-            .map_err(|e| super::traits::PluginError(e.to_string()))?;
+            .map_err(map_wasm_error)?;
 
         match result {
             Ok(r) => Ok(super::traits::WebhookResult {
@@ -568,5 +480,27 @@ impl super::traits::WebhookHandler for WasmPlugin {
             }),
             Err(e) => Err(super::traits::PluginError(e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_wasm_error_classifies_limit_traps_only() {
+        assert_eq!(
+            map_wasm_error("all fuel consumed by WebAssembly").0,
+            "LIMIT_EXCEEDED: all fuel consumed by WebAssembly"
+        );
+        assert_eq!(
+            map_wasm_error("epoch deadline exceeded").0,
+            "LIMIT_EXCEEDED: epoch deadline exceeded"
+        );
+        assert_eq!(
+            map_wasm_error("out of memory").0,
+            "LIMIT_EXCEEDED: out of memory"
+        );
+        assert_eq!(map_wasm_error("network timeout").0, "network timeout");
     }
 }
