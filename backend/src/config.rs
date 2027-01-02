@@ -34,8 +34,20 @@ impl Config {
             Some("production") | Some("prod")
         );
 
-        let jwt_secret = Self::resolve_jwt_secret_with(&mut get_var, is_prod);
-        let vault_secret = Self::resolve_vault_secret_with(&mut get_var, is_prod);
+        let jwt_secret = Self::resolve_secret_with(
+            &mut get_var,
+            "JWT_SECRET",
+            "SESSION_SECRET",
+            "tokens will not survive restarts",
+            is_prod,
+        );
+        let vault_secret = Self::resolve_secret_with(
+            &mut get_var,
+            "VAULT_SECRET",
+            "KESTREL_VAULT_KEY",
+            "stored provider tokens will not survive restarts",
+            is_prod,
+        );
         let vault_old_secret = get_var("VAULT_OLD_SECRET")
             .or_else(|| get_var("KESTREL_VAULT_OLD_KEY"))
             .filter(|s| !s.is_empty());
@@ -65,11 +77,17 @@ impl Config {
         }
     }
 
-    fn resolve_jwt_secret_with<F>(mut get_var: F, is_prod: bool) -> String
+    fn resolve_secret_with<F>(
+        get_var: &mut F,
+        primary_key: &str,
+        fallback_key: &str,
+        dev_consequence: &str,
+        is_prod: bool,
+    ) -> String
     where
         F: FnMut(&str) -> Option<String>,
     {
-        if let Some(secret) = get_var("JWT_SECRET").or_else(|| get_var("SESSION_SECRET"))
+        if let Some(secret) = get_var(primary_key).or_else(|| get_var(fallback_key))
             && !secret.is_empty()
         {
             return secret;
@@ -77,12 +95,12 @@ impl Config {
 
         if is_prod {
             panic!(
-                "Production mode requires JWT_SECRET or SESSION_SECRET to be explicitly configured. Failing closed."
+                "Production mode requires {} or {} to be explicitly configured. Failing closed.",
+                primary_key, fallback_key
             );
         }
 
-        // Generate a random secret when none is configured.
-        // Tokens won't survive restarts — acceptable for development.
+        // Generate a random secret when none is configured (acceptable for development).
         use rand::Rng;
         let secret: String = rand::thread_rng()
             .sample_iter(&rand::distributions::Alphanumeric)
@@ -91,38 +109,8 @@ impl Config {
             .collect();
 
         warn!(
-            "JWT_SECRET / SESSION_SECRET not set — using random secret (tokens will not survive restarts)"
-        );
-        secret
-    }
-
-    fn resolve_vault_secret_with<F>(mut get_var: F, is_prod: bool) -> String
-    where
-        F: FnMut(&str) -> Option<String>,
-    {
-        if let Some(secret) = get_var("VAULT_SECRET").or_else(|| get_var("KESTREL_VAULT_KEY"))
-            && !secret.is_empty()
-        {
-            return secret;
-        }
-
-        if is_prod {
-            panic!(
-                "Production mode requires VAULT_SECRET or KESTREL_VAULT_KEY to be explicitly configured. Failing closed."
-            );
-        }
-
-        // Generate a random vault secret when none is configured.
-        // Stored provider tokens won't survive restarts — acceptable for development.
-        use rand::Rng;
-        let secret: String = rand::thread_rng()
-            .sample_iter(&rand::distributions::Alphanumeric)
-            .take(32)
-            .map(char::from)
-            .collect();
-
-        warn!(
-            "VAULT_SECRET / KESTREL_VAULT_KEY not set — using random secret (stored provider tokens will not survive restarts)"
+            "{} / {} not set — using random secret ({})",
+            primary_key, fallback_key, dev_consequence
         );
         secret
     }
