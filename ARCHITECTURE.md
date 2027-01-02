@@ -65,7 +65,7 @@ Frontend: Svelte (UI Framework), TailwindCSS v4 (Styling)
 
 Component Library: Skeleton UI (Svelte-native components with custom Notion/Morgen theme tokens)
 
-Backend: Rust / Axum (Web Framework)
+Backend: Rust / Axum 0.8 (Web Framework), Wasmtime 51 (WASM plugin runtime)
 
 Database: SQLite & PostgreSQL dual-compatibility with logical multi-tenancy partitioning
 
@@ -80,7 +80,7 @@ State Management: Svelte Writable Stores
 
 Testing: Rust unit/integration tests (`cargo test`), Vitest/Playwright for Svelte UI
 
-Build Tool: Cargo, Vite
+Build Tool: Cargo, Vite 8, SvelteKit 3, pnpm 11
 
 Deployment: Docker Compose (Backend Daemon), Tauri Bundler (Desktop & Mobile)
 
@@ -176,7 +176,7 @@ Database: SQLite (default cache) and PostgreSQL (for external database deploymen
 
 Persistence strategy: Persistent local caches logically partitioned by user. Conflict resolution uses Last-Write-Wins (LWW) with overridden states backed up to a `historical_revisions` table. Composite unique keys `UNIQUE (user_id, email_address)` on the accounts table allow different users to securely connect identical mailboxes without collision.
 
-Migration strategy: SQLx migrations run on startup of the Axum daemon, dynamically checking the connection URL to select either the `migrations/sqlite` folder or `migrations/postgres` folder.
+Migration strategy: SQLx migrations (`001`–`022`, latest `021_calendar_feeds.sql` and `022_calendar_export_cursors.sql`) run on startup of the Axum daemon, dynamically checking the connection URL to select either the `migrations/sqlite` folder or `migrations/postgres` folder.
 
 Repository strategy: Repository pattern implementing traits defined in `core`. The `db/mod.rs` instantiates either `sqlite` or `postgres` adapters at startup, filtering queries by the user's mapped accounts.
 

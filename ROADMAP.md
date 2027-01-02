@@ -43,8 +43,10 @@ This document tracks the current feature status and planned work for Kestrel.
 | Gmail sync (live) | ✅ Done | Real Gmail API via WASM plugin (mail + calendar fetch, send; flags and labels are local-only until K-1624) |
 | Outlook sync (live) | ✅ Done | Real Microsoft Graph via WASM plugin (mail + calendar fetch, send; flags and labels are local-only until K-1624) |
 | SMTP/API email sending | 📋 Planned | OAuth send works; SMTP submission arrives with the IMAP/SMTP plugin (K-1620) |
-| Attachment handling | 📋 Planned | SQLite only; Postgres returns 500; bytes stream from the provider, no CDN (K-1626); clients cache locally for offline (K-1567) |
+| Attachment handling | 🚧 In Progress | SQLite and Postgres metadata parity (PR #358) + offline client cache (K-1567); bytes still stream from provider, no CDN (K-1626) |
 | Snooze | ✅ Done | Backend wakeup worker + SSE re-notify; duration defaults |
+| Multi-account tabs & profiles | ✅ Done | Tabs, color markers, shortcuts, typed `AccountScope` profiles (K-1629) |
+| Sync conflict detection & resolve | ✅ Done | `has_conflict`, revision restore/dismiss banner in Mail & Calendar (K-1635) |
 | Rich text signatures | 📋 Planned | Basic textarea only |
 
 ## Calendar Client
@@ -63,7 +65,9 @@ This document tracks the current feature status and planned work for Kestrel.
 | Outlook Calendar sync | ✅ Done | Real Microsoft Graph Calendar API via WASM plugin |
 | Drag-to-create events | ✅ Done | Week/day/N-day timeline: drag on empty slot to create |
 | Drag-to-resize events | ✅ Done | Week/day/N-day timeline: drag selected event's bottom edge |
-| Meeting invites and RSVP | 📋 Planned | Inbound ICS handling and responses (K-1628) |
+| Meeting invites and RSVP | 🚧 In Progress | Local UID upsert, RRULE preservation, and attendee PARTSTAT update (PR #353); upstream provider RSVP propagation & reminders still pending (K-1616/K-1624) |
+| Read-only ICS subscription feeds | ✅ Done | `GET /feeds/calendars/:filename` with SHA-256 token & ETag/304 (`021_calendar_feeds.sql`, K-1597) |
+| CalDAV export bulk-drain (slice 1) | ✅ Done | Additive WIT `calendar-export`, `CalendarExport` trait, `022_calendar_export_cursors.sql`, bounded drain loop (PR #357, K-1598) |
 
 ## Desktop & Mobile
 
@@ -77,7 +81,7 @@ This document tracks the current feature status and planned work for Kestrel.
 | iOS simulator build | ✅ Done | CI produces artifact |
 | Android code signing | 📋 Planned | Keystore not yet configured |
 | iOS code signing | 📋 Planned | Apple Developer cert not yet configured |
-| Tauri auto-update | 📋 Planned | Signing key and update endpoint needed |
+| Tauri auto-update | ✅ Done | Signing pubkey, endpoints, and signed updater manifest publishing in `production.yml` (K-1634) |
 | Deep linking | ✅ Done | `kestrel://` / `kestrel-calendar://` registered + onOpenUrl listeners (OAuth callback + create-event actions) |
 
 ## Shared Platform
@@ -115,3 +119,4 @@ This document tracks the current feature status and planned work for Kestrel.
 | Version | Date | Highlights |
 |---------|------|------------|
 | v0.1.0 | _Unreleased_ | Initial release — full UI for Mail and Calendar, backend API, dual DB support, CI/CD pipeline, Docker deployment |
+| v0.3.x (`dev`) | _Unreleased on `main`_ | Security hardening, forms ingest, ICS feeds & UID upsert, CalDAV export slice 1, sync conflict banners, Tauri version-parity gate, Postgres attachment parity |
