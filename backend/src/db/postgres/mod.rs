@@ -1,4 +1,5 @@
 pub mod account_repository;
+pub mod attachment_repository;
 pub mod booking_repository;
 pub mod calendar_repository;
 pub mod clip_repository;
